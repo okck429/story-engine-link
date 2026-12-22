@@ -1,0 +1,8 @@
+Story Engine Link holds Python (python.org), as built by python-build-standalone (Astral). Python is used under the
+Python Software Foundation License: Copyright (c) 2001 Python Software Foundation; All Rights Reserved. Its full words
+are in this app, at Contents/Resources/python-arm64/lib/python3.13/LICENSE.txt, and at https://docs.python.org/3/license.html
+The libraries built into it (among them OpenSSL, SQLite, zlib, libffi, expat, xz and bzip2) are under licences of their own,
+listed at https://docs.python.org/3/license.html and https://github.com/astral-sh/python-build-standalone
+
+adb is not in this app. Where it is missing, the app gets it from Google for the person who asks, under Google's terms:
+https://developer.android.com/studio/terms

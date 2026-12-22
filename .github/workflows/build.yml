@@ -1,0 +1,52 @@
+# Builds the app and tries it on a Mac, on Apple silicon and on Intel. A tag (v3) also puts it where it is downloaded from.
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: out/Story-Engine-Link.zip
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: python3 try.py Story-Engine-Link.zip
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seen-${{ matrix.os }}
+          path: seen
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: gh release create "$GITHUB_REF_NAME" Story-Engine-Link.zip --repo "$GITHUB_REPOSITORY" --title "Story Engine Link ${GITHUB_REF_NAME#v}" --notes "For macOS 13 or newer, Apple silicon and Intel. The first time, your Mac stops it: System Settings › Privacy & Security, then Open Anyway."
+        env:
+          GH_TOKEN: ${{ github.token }}
