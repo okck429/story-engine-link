@@ -79,9 +79,9 @@ def press(button):
 def menu():
     """[line, line, …] of its menu, a tick before the ticked."""
     said = osa('''set out to {}
-    click menu bar item 1 of menu bar 2
+    click menu bar item 1 of last menu bar
     delay 0.5
-    repeat with m in menu items of menu 1 of menu bar item 1 of menu bar 2
+    repeat with m in menu items of menu 1 of menu bar item 1 of last menu bar
       set t to name of m
       if t is not missing value then
         set k to value of attribute "AXMenuItemMarkChar" of m
@@ -179,7 +179,7 @@ one = helpers()
 run('kill', '-9', *one)
 step('a helper that falls is started again', bool(until(lambda: helpers() and helpers() != one and ask('/live/status')[0] == 200)), [one, helpers()])
 menu()
-osa('click menu item "Quit %s" of menu 1 of menu bar item 1 of menu bar 2' % NAME)
+osa('click menu item "Quit %s" of menu 1 of menu bar item 1 of last menu bar' % NAME)
 step('Quit stops both', bool(until(lambda: not helpers() and ask('/live/status')[0] == 0)), helpers())
 
 # ---- adb from Google ----
