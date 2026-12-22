@@ -1,9 +1,8 @@
-# Builds the app and tries it on a Mac, on Apple silicon and on Intel. A tag (v3) also puts it where it is downloaded from.
+# Builds the app and tries it on a Mac, on Apple silicon and on Intel. Run workflow, pressed by the page's owner, also puts it up to download.
 name: build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -77,16 +76,20 @@ jobs:
           git commit -qm "What was on the Mac's screen, $(date -u +%Y-%m-%d)"
           git push -qf origin pictures
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch'
     needs: try
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: app
+      # one release for each VERSION of the helper; pressed again for the same one, its file is changed for the new
       - run: |
-          gh release create "$GITHUB_REF_NAME" Story-Engine-Link.zip --repo "$GITHUB_REPOSITORY" --title "Story Engine Link ${GITHUB_REF_NAME#v}" --notes "For macOS 13 or newer, Apple silicon and Intel. The first time, your Mac stops it: System Settings › Privacy & Security, then Open Anyway."
+          V=$(sed -n 's/^VERSION = \([0-9]*\)$/\1/p' story-engine-live.py)
+          if gh release view "v$V" >/dev/null 2>&1; then gh release upload "v$V" Story-Engine-Link.zip --clobber; exit; fi
+          gh release create "v$V" Story-Engine-Link.zip --target "$GITHUB_SHA" --title "Story Engine Link $V" --notes "For macOS 13 or newer, Apple silicon and Intel. The first time, your Mac stops it: System Settings › Privacy & Security, then Open Anyway."
         env:
           GH_TOKEN: ${{ github.token }}
