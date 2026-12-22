@@ -55,6 +55,27 @@ jobs:
         with:
           name: seen-macos-26
           path: seen
+  # what was on the Mac's screen, on a branch of its own, to be looked at and shown in the README
+  pictures:
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: seen-macos-15
+          path: seen
+      - run: |
+          git config user.name 'the build'
+          git config user.email 'actions@users.noreply.github.com'
+          git checkout --orphan pictures
+          git rm -rfq --cached .
+          mv seen/*.png .
+          git add ./*.png
+          git commit -qm "What was on the Mac's screen, $(date -u +%Y-%m-%d)"
+          git push -qf origin pictures
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: try
