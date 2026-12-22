@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 if sys.platform != 'darwin' or os.environ.get('GITHUB_ACTIONS') != 'true':
@@ -17,7 +18,8 @@ if sys.platform != 'darwin' or os.environ.get('GITHUB_ACTIONS') != 'true':
 NAME, KEY = 'Story Engine Link', 'abcdefgh12345678'
 HOME, SEEN = os.path.expanduser('~'), os.path.abspath('seen')
 KEPT = HOME + '/Library/Application Support/' + NAME
-ADB, CALLS = '/opt/homebrew/bin/adb' if os.path.isdir('/opt/homebrew/bin') else '/usr/local/bin/adb', '/tmp/adb-calls.txt'
+TEMP = tempfile.mkdtemp()
+ADB, CALLS = '/opt/homebrew/bin/adb' if os.path.isdir('/opt/homebrew/bin') else '/usr/local/bin/adb', os.path.join(TEMP, 'adb-calls.txt')
 wrong = []
 os.makedirs(SEEN, exist_ok=True)
 
@@ -130,8 +132,8 @@ for old in (HOME + '/Library/Android/sdk/platform-tools/adb', '/usr/local/bin/ad
     if os.path.lexists(old):
         run('sudo', 'mv', old, old + '.away')
 words = '#!/bin/sh\necho "$@" >> %s\nif [ "$1" = devices ]; then printf "List of devices attached\\n2G0YC1ZF8B07WD  device usb:1-1 model:Quest_3 transport_id:1\\n"; fi\n' % CALLS
-open('/tmp/adb', 'w').write(words)
-run('sudo', 'install', '-m', '755', '/tmp/adb', ADB)
+open(os.path.join(TEMP, 'adb'), 'w').write(words)
+run('sudo', 'install', '-m', '755', os.path.join(TEMP, 'adb'), ADB)
 
 # ---- opened ----
 run('open', app)
