@@ -290,7 +290,7 @@ final class Link: NSObject, NSApplicationDelegate {
         let a = NSAlert()
         a.messageText = "Let Story Engine use your headset?"
         let page = now.from.isEmpty
-            ? "A page in \(now.browser) with no web address, as Story Engine opened from a file has none,"
+            ? "Story Engine, or another page opened from this computer, in \(now.browser),"
             : "The page at \(now.from), in \(now.browser),"
         a.informativeText = "\(page) wants to show its scenes in the headset on your cable.\n\nPress Allow only if the headset box in Story Engine shows \(now.code)."
         let yes = a.addButton(withTitle: "Allow"), no = a.addButton(withTitle: "Don’t Allow")

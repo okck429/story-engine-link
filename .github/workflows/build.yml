@@ -38,6 +38,23 @@ jobs:
         with:
           name: seen-${{ matrix.os }}
           path: seen
+  # the newest macOS, whose machines are often all taken: tried when there is one, and nothing waits for it
+  newest:
+    needs: build
+    continue-on-error: true
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: python3 try.py Story-Engine-Link.zip
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seen-macos-26
+          path: seen
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: try
