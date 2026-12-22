@@ -47,6 +47,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: app
-      - run: gh release create "$GITHUB_REF_NAME" Story-Engine-Link.zip --repo "$GITHUB_REPOSITORY" --title "Story Engine Link ${GITHUB_REF_NAME#v}" --notes "For macOS 13 or newer, Apple silicon and Intel. The first time, your Mac stops it: System Settings › Privacy & Security, then Open Anyway."
+      - run: |
+          gh release create "$GITHUB_REF_NAME" Story-Engine-Link.zip --repo "$GITHUB_REPOSITORY" --title "Story Engine Link ${GITHUB_REF_NAME#v}" --notes "For macOS 13 or newer, Apple silicon and Intel. The first time, your Mac stops it: System Settings › Privacy & Security, then Open Anyway."
         env:
           GH_TOKEN: ${{ github.token }}
