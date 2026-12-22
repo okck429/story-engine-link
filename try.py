@@ -103,7 +103,6 @@ def calls():
 
 helpers = lambda: run('pgrep', '-f', 'story-engine-live.py from-app', check=False).split()
 
-run('sw_vers')
 print(run('sw_vers'), run('uname', '-m'))
 
 # ---- the download ----
@@ -118,8 +117,11 @@ print('the Mac says of it:', run('spctl', '-a', '-vv', app, check=False))
 subprocess.Popen(['open', app])
 time.sleep(12)
 shot('0-stopped-by-the-mac')
-print('shown by the Mac:', run('osascript', '-e', 'tell application "System Events" to get value of static texts of windows of process "CoreServicesUIAgent"', check=False))
-run('killall', 'CoreServicesUIAgent', check=False)
+said = run('osascript', '-e', 'tell application "System Events" to get value of static texts of windows of process "CoreServicesUIAgent"', check=False)
+step('the Mac stops it as one it cannot check, and does not call it damaged', 'could not verify' in said and 'damaged' not in said, said)
+run('osascript', '-e', 'tell application "System Events" to click button "Done" of window 1 of process "CoreServicesUIAgent"', check=False)
+time.sleep(2)
+run('pkill', '-9', '-x', 'story-engine-link', check=False)  # (held back by the Mac, it never began)
 # what Open Anyway does
 run('xattr', '-dr', 'com.apple.quarantine', app)
 
