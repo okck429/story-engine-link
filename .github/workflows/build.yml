@@ -1,8 +1,9 @@
 # Builds the app and tries it on a Mac, on Apple silicon and on Intel. Run workflow, pressed by the page's owner, also puts it up to download.
+# On a branch named try/ and something it is built and tried, and nothing else.
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, 'try/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -56,6 +57,7 @@ jobs:
           path: seen
   # what was on the Mac's screen, on a branch of its own, to be looked at and shown in the README
   pictures:
+    if: github.ref == 'refs/heads/main'
     needs: try
     runs-on: ubuntu-latest
     permissions:
@@ -76,7 +78,7 @@ jobs:
           git commit -qm "What was on the Mac's screen, $(date -u +%Y-%m-%d)"
           git push -qf origin pictures
   release:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: try
     runs-on: ubuntu-latest
     permissions:

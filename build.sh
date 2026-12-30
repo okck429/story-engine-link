@@ -20,6 +20,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 VERSION=$(sed -n 's/^VERSION = \([0-9]*\)$/\1/p' story-engine-live.py)
 sed "s/@VERSION@/$VERSION/" Info.plist > "$APP/Contents/Info.plist"
 cp story-engine-live.py AppIcon.icns LICENSES.txt "$APP/Contents/Resources/"
+# the window's drawings (the page's own, first-*, stay here)
+mkdir "$APP/Contents/Resources/art"
+for f in art/*.png; do case $f in art/first-*) ;; *) cp "$f" "$APP/Contents/Resources/art/";; esac; done
 
 leave=()
 for x in "${LEAVE[@]}"; do leave+=(--exclude "*/$x"); done

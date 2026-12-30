@@ -1,21 +1,48 @@
 # Story Engine Link
 
-A small app for the Mac's menu bar. It lets Story Engine show the scene you are making in a Quest on its cable, as you make it.
+A small app for the Mac. It lets Story Engine show the scene you are making in a Quest on its cable, as you make it.
 
 **[Download it](https://github.com/okck429/story-engine-link/releases/latest/download/Story-Engine-Link.zip)**, for macOS 13 or newer, Apple silicon and Intel.
 
-1. Open what you downloaded. The first time, your Mac stops it, since this app is not signed with Apple: go to System Settings › Privacy & Security, scroll down and press **Open Anyway**.
-2. Press **Move to Applications**. It then sits in the menu bar and starts with your Mac.
-3. In Story Engine, open a scene and press the headset button. Your Mac asks once whether to let it in: press **Allow** if both show the same four figures.
+## Opening it the first time
 
-To take it away, choose Quit in its menu, then put it in the Trash. What it kept is in `~/Library/Application Support/Story Engine Link`.
+Your Mac does this since the app is not signed with Apple. That is expected. Do it for this one app, got from this page.
+
+1. **Open what you downloaded.** In Downloads, double click Story-Engine-Link.zip. The app appears beside it: double click that too.
+
+   <img src="art/first-open.png" width="524" alt="Downloads: the zip, and the app beside it">
+
+2. **Your Mac stops it. Press Done.** It says it could not check the app. Press **Done**, never Move to Trash.
+
+   <img src="art/first-done.png" width="524" alt="Story Engine Link Not Opened: Done, not Move to Trash">
+
+3. **Open System Settings.** Apple menu › System Settings › **Privacy & Security**. Scroll down to Security.
+
+   <img src="art/first-settings.png" width="524" alt="System Settings: Privacy and Security, down to Security">
+
+4. **Press Open Anyway.** It stands beside Story Engine Link was blocked. Not there? It stays for about an hour: open the app again, then look.
+
+   <img src="art/first-anyway.png" width="524" alt="Security: Open Anyway">
+
+5. **Say yes once more.** Your Mac asks if you are sure, and for your password. Then the app opens and offers to move to Applications: press that.
+
+   <img src="art/first-password.png" width="524" alt="Open Anyway, then your password or your finger">
+
+Its window comes, and says the one thing to do next. In Story Engine, open a scene and press the headset button: your Mac asks once whether to let it in. Press **Allow** if both show the same four figures.
+
+A newer version is stopped once more in the same way.
 
 ## What it does
 
 - It passes the scene from Story Engine to the headset, on this computer and its cable only. Nothing goes to the internet.
 - With Live switched off in Story Engine it does nothing: it leaves the headset alone and holds nothing.
+- With Live on it opens the scene in the headset's browser, once the headset is awake. **Open it in the headset** does it again. It changes no setting of the headset.
+- Its window says how things stand and what to do next. Closed, it goes on, in the menu bar; open the app again to see it. It starts with your Mac, with no window, until you say otherwise.
 - It lets in only a browser you pressed Allow for.
 - If adb, Google's tool that talks to the headset, is not on the Mac, it offers to get it from Google.
+- **What happened** copies a short list of what it did, to paste to whoever helps you: times, versions, whether a headset was there and awake. Nothing of your story, no name of a file, and not the headset's number.
+
+To take it away, choose Quit, then put it in the Trash. What it kept is in `~/Library/Application Support/Story Engine Link`.
 
 ## How it is made
 

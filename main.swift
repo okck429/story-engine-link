@@ -1,8 +1,11 @@
-// Story Engine Link: a small app in the Mac's menu bar that lets Story Engine show a scene in a headset on its cable.
+// Story Engine Link: a small app for the Mac that lets Story Engine show a scene in a headset on its cable.
 //
 // It is a face and nothing more. Everything that is decided is decided in story-engine-live.py, which is inside it and
-// which it starts: that says how things stand and who asks to be let in, a line of JSON each time, and this shows it and
-// says back what was pressed. (22 Dec 2026)
+// which it starts: that says how things stand, the one thing to do next in its own words, and who asks to be let in, a
+// line of JSON each time, and this shows it and says back what was pressed. (22 Dec 2026)
+//
+// Its window comes when it is opened by a person, and again each time it is opened; not when it starts with the Mac. It is
+// in the Dock while its window is open or Live is on, and in the menu bar always. (30 Dec 2026)
 import AppKit
 import ServiceManagement
 
@@ -11,22 +14,32 @@ let adbTerms = "https://developer.android.com/studio/terms"
 
 final class Link: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
-    private let stands = NSMenuItem(title: "Opening…", action: nil, keyEquivalent: "")
+    private let stands = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let adbLine = NSMenuItem(title: "Get adb from Google…", action: #selector(askForAdb), keyEquivalent: "")
     private let login = NSMenuItem(title: "Start with my Mac", action: #selector(flipLogin), keyEquivalent: "")
 
     private var helper: Process?
     private var toHelper: FileHandle?
     private var heard = Data()
-    private var falls = 0
+    // how often it has fallen since things last went well, and in all
+    private var falls = 0, fell = 0
     private var ending = false
+    private var live = false
+    // the window, made as it is first shown, and what it shows
+    private var window: StepWindow?
+    private var step: [String: Any] = ["key": "", "how": "Starting…"]
     // the window that asks: the figures it shows, and what to show in it
     private var asking: (code: String, from: String, browser: String)?
-    private var adbAsked = false
 
     // MARK: opening
 
+    /// Whether the Mac opened it as it started, and not a person: it says so in what it opens an app with.
+    private var byTheMac = false
+
+    func applicationWillFinishLaunching(_ note: Notification) { byTheMac = byTheMac || startedWithTheMac() }
+
     func applicationDidFinishLaunching(_ note: Notification) {
+        byTheMac = byTheMac || startedWithTheMac()
         // a newer copy opened while an older one runs takes its place
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             .filter { $0 != .current }
@@ -37,6 +50,19 @@ final class Link: NSObject, NSApplicationDelegate {
         showInMenuBar()
         startWithTheMacAtFirst()
         startHelper()
+        if !byTheMac { showWindow() }
+    }
+
+    private func startedWithTheMac() -> Bool {
+        // 'oapp' with 'prdt' = 'lgit' (keyAELaunchedAsLogInItem)
+        guard let how = NSAppleEventManager.shared().currentAppleEvent, how.eventID == 0x6F61_7070 else { return false }
+        return how.paramDescriptor(forKeyword: 0x7072_6474)?.enumCodeValue == 0x6C67_6974
+    }
+
+    /// Opened again while it runs: from the Dock, Finder or Spotlight.
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if item != nil { showWindow() }
+        return false
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -57,8 +83,10 @@ final class Link: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
         menu.delegate = self
         stands.isEnabled = false
+        let show = NSMenuItem(title: "Show Window", action: #selector(showWindow), keyEquivalent: "")
         adbLine.isHidden = true
-        for line in [adbLine, login] { line.target = self }
+        for line in [show, adbLine, login] { line.target = self }
+        menu.addItem(show)
         menu.addItem(stands)
         menu.addItem(adbLine)
         menu.addItem(.separator())
@@ -66,6 +94,62 @@ final class Link: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit " + name, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
+        NSApp.mainMenu = topMenu()
+    }
+
+    /// The menu along the top while it is in the Dock: what every Mac window answers to, and no more.
+    private func topMenu() -> NSMenu {
+        let all = NSMenu()
+        for (title, lines) in [
+            (name, [("Hide " + name, #selector(NSApplication.hide(_:)), "h"), ("Quit " + name, #selector(NSApplication.terminate(_:)), "q")]),
+            ("Window", [("Close", #selector(NSWindow.performClose(_:)), "w"), ("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")]),
+        ] {
+            let menu = NSMenu(title: title), line = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            for (words, does, key) in lines { menu.addItem(NSMenuItem(title: words, action: does, keyEquivalent: key)) }
+            line.submenu = menu
+            all.addItem(line)
+        }
+        return all
+    }
+
+    // MARK: its window, and the Dock
+
+    @objc private func showWindow() {
+        if window == nil {
+            let w = StepWindow()
+            w.pressed = { [weak self] in self?.pressed($0) }
+            w.closed = { [weak self] in self?.placeInDock() }
+            window = w
+        }
+        window?.show(step)
+        window?.login(startsWithTheMac)
+        placeInDock(opening: true)
+        // (from the run loop: an app only just put in the Dock is not yet one that can come to the front)
+        DispatchQueue.main.async { [weak self] in self?.window?.front() }
+    }
+
+    /// In the Dock while its window is open or Live is on. Never changed while a question is up, which would lose it.
+    private func placeInDock(opening: Bool = false) {
+        guard NSApp.modalWindow == nil else { return }
+        let there: NSApplication.ActivationPolicy = opening || live || window?.isOpen == true ? .regular : .accessory
+        if NSApp.activationPolicy() != there { NSApp.setActivationPolicy(there) }
+    }
+
+    private func pressed(_ button: String) {
+        switch button {
+        case "open": tell("open")
+        case "adb": askForAdb()
+        case "happened":
+            if helper == nil { copy("Story Engine Link: its helper is not running. It fell \(fell) times.") } else { tell("what happened") }
+        case "login": flipLogin()
+        default: NSApp.terminate(nil)
+        }
+    }
+
+    private func copy(_ words: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(words, forType: .string)
+        window?.copied()
     }
 
     /// The headset of Story Engine's own button, drawn in the menu bar's colour.
@@ -157,6 +241,8 @@ final class Link: NSObject, NSApplicationDelegate {
         do { try SMAppService.mainApp.register() } catch { NSLog("%@: start with my Mac: %@", name, error.localizedDescription) }
     }
 
+    private var startsWithTheMac: Bool { SMAppService.mainApp.status == .enabled }
+
     @objc private func flipLogin() {
         do {
             if SMAppService.mainApp.status == .enabled {
@@ -169,6 +255,7 @@ final class Link: NSObject, NSApplicationDelegate {
         }
         // switched off in System Settings, only the person can switch it on, and only there
         if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        window?.login(startsWithTheMac)
     }
 
     // MARK: the helper
@@ -202,9 +289,10 @@ final class Link: NSObject, NSApplicationDelegate {
             try p.run()
             helper = p
             toHelper = told.fileHandleForWriting
+            if fell > 0 { tell("fell \(fell)") }
         } catch {
             NSLog("%@: the helper did not start: %@", name, error.localizedDescription)
-            stands.title = "It could not start. Download it again"
+            show(["key": "", "how": "It could not start", "title": "It could not start", "say": "A part of it is missing. Download it again from the headset button in Story Engine."])
         }
     }
 
@@ -213,7 +301,8 @@ final class Link: NSObject, NSApplicationDelegate {
         toHelper = nil
         if ending { return }
         falls += 1
-        stands.title = "Starting again…"
+        fell += 1
+        show(["key": "", "how": "Starting again…"])
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(min(falls * 2, 30))) { [weak self] in
             if let me = self, !me.ending { me.startHelper() }
         }
@@ -229,10 +318,15 @@ final class Link: NSObject, NSApplicationDelegate {
             let line = Data(heard[heard.startIndex..<end])
             heard = Data(heard[heard.index(after: end)...])
             guard let said = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
-            if let s = said["state"] as? [String: Any] { show(s) }
-            if let who = said["taken"] as? String {
-                stands.title = who == "helper" ? "Close the helper that is open in Terminal" : "Another program is using port 8777"
+            if let s = said["state"] as? [String: Any] {
+                live = s["awake"] as? Bool ?? false
+                placeInDock()
             }
+            if let s = said["step"] as? [String: Any] {
+                falls = 0
+                show(s)
+            }
+            if let words = said["happened"] as? String { copy(words) }
             if let a = said["ask"] as? [String: String], let code = a["code"] {
                 asking = (code, a["from"] ?? "", a["browser"] ?? "a browser")
                 // (from the run loop and not from here, so that what is heard while the window is up is still heard)
@@ -242,33 +336,18 @@ final class Link: NSObject, NSApplicationDelegate {
                 asking = nil
                 NSApp.abortModal()
             }
-            if let adb = said["adb"] as? String { adbSaid(adb) }
         }
     }
 
-    /// How things stand, in the menu's one line.
+    /// The one thing to do next, in the window, and how things stand, in the menu's one line.
     private func show(_ s: [String: Any]) {
-        falls = 0
-        let adb = s["adb"] as? Bool ?? false
-        adbLine.isHidden = adb
-        if !adb {
-            stands.title = "adb is missing, so no headset can be reached"
-            if !adbAsked {
-                adbAsked = true
-                perform(#selector(askForAdb), with: nil, afterDelay: 0)
-            }
-        } else if !(s["awake"] as? Bool ?? false) {
-            stands.title = "Ready. Switch Live on in Story Engine"
-        } else {
-            switch s["headset"] as? String ?? "" {
-            case "ready": stands.title = "\(s["name"] as? String ?? "Headset") found"
-            case "unauthorized": stands.title = "Press Allow USB debugging in the headset"
-            default: stands.title = "No headset on a cable"
-            }
-        }
+        step = s
+        stands.title = s["how"] as? String ?? ""
+        adbLine.isHidden = !["adb", "failed"].contains(s["key"] as? String ?? "")
+        window?.show(s)
     }
 
-    // MARK: windows
+    // MARK: what it asks
 
     private func front(_ a: NSAlert) {
         a.icon = NSApp.applicationIconImage
@@ -299,8 +378,9 @@ final class Link: NSObject, NSApplicationDelegate {
         no.keyEquivalent = "\u{1b}"
         front(a)
         let pressed = a.runModal()
-        guard asking?.code == now.code else { return }
+        guard asking?.code == now.code else { return placeInDock() }
         asking = nil
+        placeInDock()
         tell((pressed == .alertFirstButtonReturn ? "allow " : "refuse ") + now.code)
     }
 
@@ -318,26 +398,201 @@ final class Link: NSObject, NSApplicationDelegate {
         case .alertSecondButtonReturn: if let url = URL(string: adbTerms) { NSWorkspace.shared.open(url) }
         default: break
         }
-    }
-
-    private func adbSaid(_ word: String) {
-        adbLine.isEnabled = word != "getting"
-        if word == "getting" { stands.title = "Getting adb from Google…" }
-        if word == "failed" {
-            stands.title = "adb did not arrive"
-            perform(#selector(adbFailed), with: nil, afterDelay: 0)
-        }
-    }
-
-    @objc private func adbFailed() {
-        say("adb did not arrive", "Check that this Mac is online, then choose Get adb from Google… in the menu.")
+        placeInDock()
     }
 }
 
 extension Link: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        login.state = startsWithTheMac ? .on : .off
     }
+}
+
+// MARK: - the window
+
+/// What the window holds, laid out from the top down.
+final class Sheet: NSView {
+    var turned: (() -> Void)?
+    override var isFlipped: Bool { true }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        turned?()
+    }
+}
+
+/// How things stand, the one thing to do next with its drawing, and the button that opens the scene in the headset. Every
+/// word of it but the names of its buttons is the helper's.
+final class StepWindow: NSObject, NSWindowDelegate {
+    var pressed: (String) -> Void = { _ in }
+    var closed: () -> Void = {}
+
+    private static let wide: CGFloat = 360, tall: CGFloat = 418, side: CGFloat = 14
+    private static let blue = NSColor(srgbRed: 0x3B / 255, green: 0x7F / 255, blue: 0xC4 / 255, alpha: 1)
+    private static let green = NSColor(srgbRed: 0x34 / 255, green: 0xB2 / 255, blue: 0x4A / 255, alpha: 1)
+
+    private let window: NSWindow
+    private let sheet = Sheet(frame: NSRect(x: 0, y: 0, width: StepWindow.wide, height: StepWindow.tall))
+    private let dot = NSBox(), how = NSTextField(labelWithString: "")
+    private var parts: [NSBox] = []
+    private let picture = NSImageView()
+    private let title = NSTextField(labelWithString: ""), say = NSTextField(wrappingLabelWithString: "")
+    private let opens = NSButton(), note = NSTextField(labelWithString: "")
+    private let start = NSButton(), happened = NSButton(), quit = NSButton()
+    private var step: [String: Any] = [:]
+    private var copiedLast: Date?
+
+    /// From the moment it is shown until it is closed: in the Dock as a small one, or with the app hidden, it is open still.
+    private(set) var isOpen = false
+
+    override init() {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: StepWindow.wide, height: StepWindow.tall), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        super.init()
+        window.title = name
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = .moveToActiveSpace
+        window.delegate = self
+        window.contentView = sheet
+        fill()
+        sheet.turned = { [weak self] in self?.draw() }
+        window.center()
+    }
+
+    /// A plain field of one colour, which turns dark with the Mac by itself.
+    private func field(_ box: NSBox, _ colour: NSColor, _ corner: CGFloat, _ at: NSRect) {
+        box.boxType = .custom
+        box.borderWidth = 0
+        box.cornerRadius = corner
+        box.fillColor = colour
+        box.frame = at
+        sheet.addSubview(box)
+    }
+
+    private func button(_ b: NSButton, _ words: String, _ does: Selector, _ at: NSRect) {
+        b.title = words
+        b.bezelStyle = .rounded
+        b.target = self
+        b.action = does
+        b.frame = at
+        sheet.addSubview(b)
+    }
+
+    private func fill() {
+        let side = Self.side, wide = Self.wide, inside = side + 14, room = wide - 2 * (side + 14)
+        field(dot, .tertiaryLabelColor, 4.5, NSRect(x: 0, y: 10, width: 9, height: 9))
+        how.textColor = .secondaryLabelColor
+        field(NSBox(), .controlBackgroundColor, 10, NSRect(x: side, y: 32, width: wide - 2 * side, height: 264))
+        for i in 0..<5 {
+            let one = (room - 16) / 5
+            parts.append(NSBox())
+            field(parts[i], .quaternaryLabelColor, 1.5, NSRect(x: inside + CGFloat(i) * (one + 4), y: 44, width: one, height: 3))
+        }
+        picture.imageScaling = .scaleProportionallyUpOrDown
+        picture.setAccessibilityElement(false)
+        title.font = .systemFont(ofSize: 18, weight: .bold)
+        say.font = .systemFont(ofSize: 13)
+        say.textColor = .secondaryLabelColor
+        note.font = .systemFont(ofSize: 11)
+        note.textColor = .secondaryLabelColor
+        note.alignment = .center
+        note.frame = NSRect(x: side, y: 340, width: wide - 2 * side, height: 15)
+        for v in [how, picture, title, say, note] { sheet.addSubview(v) }
+        button(opens, "Open it in the headset", #selector(pressOpen), NSRect(x: side - 6, y: 303, width: wide - 2 * side + 12, height: 34))
+        let line = NSBox(frame: NSRect(x: 0, y: 366, width: wide, height: 1))
+        line.boxType = .separator
+        sheet.addSubview(line)
+        start.setButtonType(.switch)
+        start.title = "Start with my Mac"
+        start.target = self
+        start.action = #selector(pressStart)
+        start.frame = NSRect(x: side, y: 382, width: 150, height: 20)
+        sheet.addSubview(start)
+        button(happened, "What happened", #selector(pressHappened), NSRect(x: 161, y: 377, width: 126, height: 30))
+        button(quit, "Quit", #selector(pressQuit), NSRect(x: 285, y: 377, width: 68, height: 30))
+        happened.toolTip = "Copies a short list of what it did, to paste to who helps you. Nothing of your story is in it."
+    }
+
+    func show(_ s: [String: Any]) {
+        step = s
+        draw()
+    }
+
+    private func draw() {
+        let key = step["key"] as? String ?? "", at = step["at"] as? Int ?? 0
+        let words = { (k: String) in self.step[k] as? String ?? "" }
+        how.stringValue = words("how")
+        how.sizeToFit()
+        dot.fillColor = step["ok"] as? Bool == true ? Self.green : .tertiaryLabelColor
+        let from = ((Self.wide - how.frame.width - 17) / 2).rounded()
+        dot.setFrameOrigin(NSPoint(x: from, y: 10))
+        how.setFrameOrigin(NSPoint(x: from + 17, y: 6))
+        for (i, part) in parts.enumerated() {
+            part.isHidden = at == 0
+            part.fillColor = i < at ? Self.blue : .quaternaryLabelColor
+        }
+        let room = Self.wide - 2 * (Self.side + 14)
+        var size = NSSize(width: 96, height: 96)
+        if let art = image(words("art")) {
+            picture.image = art
+            let k = min(1, room / art.size.width)
+            size = NSSize(width: art.size.width * k, height: art.size.height * k)
+        } else {
+            picture.image = NSApp.applicationIconImage
+        }
+        picture.frame = NSRect(x: ((Self.wide - size.width) / 2).rounded(), y: 56, width: size.width, height: size.height)
+        var y = 56 + size.height + 8
+        title.stringValue = words("title")
+        title.sizeToFit()
+        title.setFrameOrigin(NSPoint(x: Self.side + 12, y: y))
+        y += title.frame.height + 3
+        say.stringValue = words("say")
+        say.preferredMaxLayoutWidth = room
+        say.frame = NSRect(x: Self.side + 12, y: y, width: room + 4, height: say.sizeThatFits(NSSize(width: room + 4, height: 200)).height)
+        // (adb is Google's: the button gets it, while it is missing)
+        let adb = ["adb", "getting", "failed"].contains(key)
+        opens.title = adb ? "Get adb from Google…" : "Open it in the headset"
+        opens.isEnabled = adb ? key != "getting" : step["open"] as? Bool ?? false
+        note.stringValue = words("note")
+    }
+
+    /// A step's drawing, made from the same one as Story Engine's box (draw.py): two pictures of it, light and dark.
+    private func image(_ art: String) -> NSImage? {
+        let dark = sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        guard !art.isEmpty, let file = Bundle.main.url(forResource: art + (dark ? "-dark" : ""), withExtension: "png", subdirectory: "art"),
+              let image = NSImage(contentsOf: file), let dots = image.representations.first else { return nil }
+        image.size = NSSize(width: dots.pixelsWide / 2, height: dots.pixelsHigh / 2)
+        return image
+    }
+
+    func login(_ on: Bool) { start.state = on ? .on : .off }
+
+    func copied() {
+        let now = Date()
+        copiedLast = now
+        happened.title = "Copied"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            if self?.copiedLast == now { self?.happened.title = "What happened" }
+        }
+    }
+
+    func front() {
+        isOpen = true
+        // (the newer way asks the Mac for the front and may not get it, for an app that was in the menu bar alone)
+        NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+    }
+
+    func windowWillClose(_ note: Notification) {
+        isOpen = false
+        // (it is still there as this is said)
+        DispatchQueue.main.async { [weak self] in self?.closed() }
+    }
+
+    @objc private func pressOpen() { pressed(opens.title.hasPrefix("Get") ? "adb" : "open") }
+    @objc private func pressStart() { pressed("login") }
+    @objc private func pressHappened() { pressed("happened") }
+    @objc private func pressQuit() { pressed("quit") }
 }
 
 let app = NSApplication.shared
