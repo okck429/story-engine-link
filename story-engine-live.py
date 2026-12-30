@@ -682,7 +682,9 @@ class Handler(BaseHTTPRequestHandler):
         with L.lock:
             pages = L.headset_pages()
             L.way.saw(pages)
-        L.log.turn('page in the headset', 'in VR' if any(p.vr for p in pages) else 'shown' if any(p.seen for p in pages) else 'there, not shown' if pages else 'none')
+        # (one that has just come says how it stands a moment later)
+        if not any(p.silent(time.monotonic()) for p in pages):
+            L.log.turn('page in the headset', 'in VR' if any(p.vr for p in pages) else 'shown' if any(p.seen for p in pages) else 'there, not shown' if pages else 'none')
         L.nudge.set()
 
     def shut(self):

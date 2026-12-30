@@ -492,7 +492,9 @@ final class StepWindow: NSObject, NSWindowDelegate {
         picture.setAccessibilityElement(false)
         title.font = .systemFont(ofSize: 18, weight: .bold)
         say.font = .systemFont(ofSize: 13)
-        say.textColor = .labelColor.withAlphaComponent(0.72)
+        // (a colour made paler is fixed as it is made, and would stay black on a dark Mac: the words themselves are paler)
+        say.textColor = .labelColor
+        say.alphaValue = 0.75
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
         note.alignment = .center
