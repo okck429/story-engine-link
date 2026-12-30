@@ -229,9 +229,9 @@ STEPS = {
     'allow': (2, 'allow', 'Press Allow in the headset', 'Put it on. It asks Allow USB debugging? Tick Always allow, then press Allow.', 'The headset asks you first'),
     'offline': (2, 'plug', 'Pull the cable out and put it back', 'The headset is on its cable but does not answer. If that does not help, restart the headset.', 'The headset does not answer'),
     'sending': (3, 'plug', 'Your scene is on its way', 'Story Engine is sending it. A big film or model takes a moment.', '{}, on its cable'),
-    'wear': (3, 'wear', 'Put the headset on', 'It is asleep. Once it is on your head your scene opens in its browser by itself.', '{}, asleep'),
+    'wear': (3, 'wear', 'Put the headset on', 'It is asleep. On your head, your scene opens in its browser by itself. Then point at Enter VR, at the bottom right, and pull the trigger.', '{}, asleep'),
     'rest': (3, 'wear', 'Put the headset on', 'It is asleep.', '{}, asleep'),
-    'opening': (3, 'look', 'Opening in the headset', 'Keep it on your head. This takes a few seconds.', '{}, opening your scene'),
+    'opening': (3, 'look', 'Opening in the headset', 'Keep it on your head. This takes a few seconds. Then press Enter VR, at the bottom right.', '{}, opening your scene'),
     'stuck': (3, 'look', 'It did not open', 'Keep the headset on your head and press Open it in the headset. If nothing comes, press What happened in Story Engine Link, and paste it to who helps you.', '{}, nothing open in it yet'),
     'shut': (3, 'look', 'Your scene is not open now', 'It was shut in the headset. Open it in the headset brings it back.', '{}, on its cable'),
     'behind': (4, 'look', 'It is behind something else', 'Your scene is open in the headset, with something else in front. Open it in the headset brings it back.', '{}, your scene is behind'),
@@ -241,7 +241,7 @@ STEPS = {
 }
 STEPS_ALL = 5
 SHOWING = {'inside': (True, 'in VR'), 'enter': (True, 'open, press Enter VR'), 'flat': (True, 'open'), 'behind': (False, 'open, but behind something else'),
-           'wear': (False, 'no page yet, put it on'), 'rest': (False, 'put it on'), 'opening': (False, 'opening'), 'shut': (False, 'no page now')}
+           'wear': (False, 'no page yet, put the headset on'), 'rest': (False, 'put the headset on'), 'opening': (False, 'opening'), 'shut': (False, 'no page now')}
 
 
 def step_says(f):
@@ -253,10 +253,10 @@ def step_says(f):
     if key == 'rest':
         say += ' Your scene is still open in it.' if there else ' Then press Open it in the headset.' if f['story'] else ' Your scene is on its way from Story Engine.'
     in_vr = any(p.vr for p in f['pages'])
-    note = ('' if not at else 'Once Live is on.' if not f['live'] else 'Once a headset is found.' if f['headset'] != 'ready' else 'Once your scene is there.') if not can else {
-        'inside': 'Starts it again, and you come out of VR.', 'enter': 'It is open. This starts it again.', 'flat': 'It is open. This starts it again.',
-        'behind': 'Brings it to the front, and starts it again.', 'wear': 'Opens your scene, if it does not open by itself.',
-        'rest': '' if not there else 'Starts it again, and you come out of VR.' if in_vr else 'It is open. This starts it again.'}.get(key, '')
+    note = ('' if not at else 'Works once Live is on.' if not f['live'] else 'Works once a headset is found.' if f['headset'] != 'ready' else 'Works once your scene is there.') if not can else {
+        'inside': 'Starts it again, and you come out of VR.', 'enter': 'Your scene is open. This starts it again.', 'flat': 'Your scene is open. This starts it again.',
+        'behind': 'Brings it to the front, and starts it again.', 'wear': 'If nothing opens in the headset, press this.',
+        'rest': '' if not there else 'Starts it again, and you come out of VR.' if in_vr else 'Your scene is open. This starts it again.'}.get(key, '')
     return {'key': key, 'art': art, 'at': at, 'of': STEPS_ALL, 'title': title, 'say': say, 'how': how.format(f['name'] or 'Headset'), 'ok': bool(at > 1 and f['headset'] == 'ready'), 'open': bool(can), 'note': note}
 
 
@@ -264,7 +264,7 @@ def showing(f):
     """The box's line, Showing it: [is it well, the words]."""
     key = step_of(f)
     if key == 'rest' and f['pages']:
-        return [False, 'open in it, put it on']
+        return [False, 'open, put the headset on']
     return list(SHOWING.get(key, (False, 'no page yet' if f['live'] and f['adb'] else '')))
 
 

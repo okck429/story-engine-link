@@ -224,7 +224,7 @@ said = until(lambda: 'Live is off' in words() and words()) or ''
 time.sleep(1)
 shot('2-window')
 picture('window-live')
-step('its window is there: Live is off, and the one thing to do', 'Switch Live on' in said and 'Once Live is on.' in said, said)
+step('its window is there: Live is off, and the one thing to do', 'Switch Live on' in said and 'Works once Live is on.' in said, said)
 step('and in front', in_front() == NAME, in_front())
 step('it is in the Dock', in_the_dock())
 step('it has its own menu along the top', 'Window' in osa('get name of menu bar items of menu bar 1'), osa('get name of menu bar items of menu bar 1'))

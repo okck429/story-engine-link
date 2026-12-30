@@ -55,7 +55,8 @@ jobs:
         with:
           name: seen-macos-26
           path: seen
-  # what was on the Macs' screens, on a branch of its own, to be looked at (try-pictures for a branch that is only tried)
+  # what was on the Macs' screens, on a branch of its own, to be looked at (try-pictures for a branch that is only tried, with the app
+  # itself beside them, to be tried by hand before it is put up to download)
   pictures:
     if: always() && needs.build.result == 'success'
     needs: [build, try, newest]
@@ -68,6 +69,10 @@ jobs:
         with:
           pattern: seen-*
           path: seen
+      - if: github.ref != 'refs/heads/main'
+        uses: actions/download-artifact@v4
+        with:
+          name: app
       - run: |
           TO=${{ github.ref == 'refs/heads/main' && 'pictures' || 'try-pictures' }}
           git config user.name 'the build'
@@ -75,6 +80,7 @@ jobs:
           git checkout --orphan "$TO"
           git rm -rfq --cached .
           for d in seen/seen-*; do n=${d#seen/seen-}; [ -n "$(ls "$d")" ] && mkdir "$n" && mv "$d"/*.png "$n"/ && git add "$n"; done
+          if [ -e Story-Engine-Link.zip ]; then git add Story-Engine-Link.zip; fi
           git commit -qm "What was on the Macs' screens, $(date -u +%Y-%m-%d)"
           git push -qf origin "$TO"
   release:

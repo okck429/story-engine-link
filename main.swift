@@ -571,8 +571,11 @@ final class StepWindow: NSObject, NSWindowDelegate {
         let now = Date()
         copiedLast = now
         happened.title = "Copied"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            if self?.copiedLast == now { self?.happened.title = "What happened" }
+        note.stringValue = "Copied. Paste it in a message to who helps you."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let me = self, me.copiedLast == now else { return }
+            me.happened.title = "What happened"
+            me.draw()
         }
     }
 
