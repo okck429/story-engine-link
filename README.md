@@ -24,9 +24,9 @@ Your Mac does this since the app is not signed with Apple. That is expected. Do 
 
    <img src="art/first-anyway.png" width="524" alt="Security: Open Anyway">
 
-5. **Say yes once more.** Your Mac asks if you are sure, and for your password. Then the app opens and offers to move to Applications: press that.
+5. **Press Open Anyway again.** It asks once more. Press **Open Anyway**, not the blue Move to Trash, and give your Mac’s password. The app then offers to move to Applications: press that.
 
-   <img src="art/first-password.png" width="524" alt="Open Anyway, then your password or your finger">
+   <img src="art/first-password.png" width="524" alt="Open Anyway, then your Mac’s password">
 
 Its window comes, and says the one thing to do next. In Story Engine, open a scene and press the headset button: your Mac asks once whether to let it in. Press **Allow** if both show the same four figures.
 

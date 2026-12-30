@@ -129,10 +129,12 @@ final class Link: NSObject, NSApplicationDelegate {
     }
 
     /// In the Dock while its window is open or Live is on. Never changed while a question is up, which would lose it.
-    private func placeInDock(opening: Bool = false) {
+    private func placeInDock(opening: Bool = false, again: Bool = true) {
         guard NSApp.modalWindow == nil else { return }
         let there: NSApplication.ActivationPolicy = opening || live || window?.isOpen == true ? .regular : .accessory
         if NSApp.activationPolicy() != there { NSApp.setActivationPolicy(there) }
+        // (looked at once more a moment later: the Mac may be busy with a question of its own)
+        if again { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.placeInDock(again: false) } }
     }
 
     private func pressed(_ button: String) {

@@ -177,6 +177,8 @@ run('osascript', '-e', 'tell application "System Events" to click button "Open A
 time.sleep(4)
 shot('0-password')
 run('osascript', '-e', 'tell application "System Events" to key code 53', check=False)
+for asks in ('coreautha', 'SecurityAgent', 'CoreServicesUIAgent'):
+    run('pkill', '-x', asks, check=False)
 run('osascript', '-e', 'tell application "System Settings" to quit', check=False)
 run('pkill', '-9', '-x', 'story-engine-link', check=False)  # (held back by the Mac, it never began)
 # what Open Anyway does
