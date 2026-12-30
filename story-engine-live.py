@@ -475,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
         if any([hmac.compare_digest(key.encode(), k.encode()) for k in list(L.keys)]):
             return True
         # (whether the app runs it, and how that browser's asking stands, tell the editor what to say)
-        said = dict({'key': False, 'app': bool(L.app)}, **(L.app.asking(key) if L.app else {}))
+        said = dict({'key': False, 'app': bool(L.app), 'helper': VERSION}, **(L.app.asking(key) if L.app else {}))
         self.answer(403, json.dumps(said).encode(), 'application/json', cors=True)
         return False
 

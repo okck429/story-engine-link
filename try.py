@@ -8,6 +8,7 @@ It refuses to run anywhere else, since it puts the app in Applications and chang
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,11 +108,13 @@ def words():
 
 
 def in_front():
-    return run('osascript', '-e', 'tell application "System Events" to get name of first process whose frontmost is true', check=False)
+    """The app in front, as the Mac itself says. (System Events may name another for an app that came out of the menu bar.)"""
+    return re.sub('^"[^"]*"="|"$', '', run('lsappinfo', 'info', '-only', 'name', run('lsappinfo', 'front', check=False), check=False))
 
 
 def in_the_dock():
-    return NAME in run('osascript', '-e', 'tell application "System Events" to tell process "Dock" to get name of UI elements of list 1', check=False)
+    """Whether it is an app of the Dock now, or of the menu bar alone. (The Dock keeps one lately used, too, with no dot.)"""
+    return '"Foreground"' in run('lsappinfo', 'info', '-only', 'ApplicationType', 'story-engine-link', check=False)
 
 
 def windows():
@@ -177,6 +180,7 @@ SETTINGS = '''tell application "System Events" to tell process "System Settings"
   return "not found"
 end tell'''
 print('Open Anyway:', run('osascript', '-e', SETTINGS, check=False))
+print('what System Settings holds:', run('osascript', '-e', 'tell application "System Events" to tell process "System Settings" to get {name, value of static texts of (get entire contents of window 1)} of window 1', check=False)[:1500])
 time.sleep(4)
 shot('0-open-anyway')
 for asks in ('CoreServicesUIAgent', 'SecurityAgent', 'System Settings'):
@@ -231,7 +235,7 @@ time.sleep(1)
 shot('2-window')
 picture('window-live')
 step('its window is there: Live is off, and the one thing to do', 'Switch Live on' in said and 'Once Live is on.' in said, said)
-step('and in front', in_front() == 'story-engine-link', in_front())
+step('and in front', in_front() == NAME, in_front())
 step('it is in the Dock', in_the_dock())
 step('it has its own menu along the top', 'Window' in osa('get name of menu bar items of menu bar 1'), osa('get name of menu bar items of menu bar 1'))
 step('Start with my Mac is ticked', osa('get value of checkbox 1 of window 1') == '1', osa('get value of checkbox 1 of window 1'))
@@ -241,7 +245,11 @@ step('closed, it goes on, out of the Dock', bool(until(lambda: not windows() and
 run('open', '-a', 'Finder')
 time.sleep(1)
 run('open', '-a', NAME)
-step('opened again, its window is back and in front', bool(until(lambda: windows() == [NAME] and in_front() == 'story-engine-link' and in_the_dock())), [windows(), in_front(), in_the_dock()])
+time.sleep(3)
+shot('2-opened-again')
+print('in front, by System Events:', run('osascript', '-e', 'tell application "System Events" to get name of every process whose frontmost is true', check=False), '; by the Mac:', in_front())
+step('opened again, its window is back and in front', bool(until(lambda: windows() == [NAME] and in_front() == NAME and in_the_dock())), [windows(), in_front(), in_the_dock()])
+step('with its own menu', 'Window' in osa('get name of menu bar items of menu bar 1'), osa('get name of menu bar items of menu bar 1'))
 step('and there is one of it', len(run('pgrep', '-x', 'story-engine-link', check=False).split()) == 1)
 osa('keystroke "w" using command down')
 step('⌘W closes it', bool(until(lambda: not windows())), windows())
@@ -378,5 +386,6 @@ step('adb came, signed by Google', bool(until(lambda: os.path.exists(KEPT + '/pl
 print(run('ls', '-laR', KEPT, check=False))
 step('and the window goes on', bool(until(lambda: 'Switch Live on' in words())), words())
 step('nothing was written inside the app', run('codesign', '--verify', '--strict', '--deep', '/Applications/%s.app' % NAME, check=False) == '')
+print(run('log', 'show', '--last', '15m', '--style', 'compact', '--predicate', 'process == "story-engine-link" AND eventMessage CONTAINS "%s:"' % NAME, check=False)[-3000:])
 print('\n%s' % ('All as it should be.' if not wrong else 'WRONG: ' + '; '.join(wrong)))
 sys.exit(1 if wrong else 0)

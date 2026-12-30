@@ -576,11 +576,27 @@ final class StepWindow: NSObject, NSWindowDelegate {
 
     func front() {
         isOpen = true
-        // (the newer way asks the Mac for the front and may not get it, for an app that was in the menu bar alone)
-        NSApp.activate(ignoringOtherApps: true)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+        comeForward(1)
+    }
+
+    /// An app that was in the menu bar alone is not always given the front the first time it asks: it asks again until it
+    /// has it, for a second. (The newer way, activate() alone, may be refused.)
+    private func comeForward(_ time: Int) {
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let me = self, me.isOpen else { return }
+            if NSApp.isActive && me.window.isKeyWindow {
+                if time > 1 { NSLog("%@: in front at the %d. asking", name, time) }
+            } else if time < 10 {
+                me.window.makeKeyAndOrderFront(nil)
+                me.comeForward(time + 1)
+            } else {
+                NSLog("%@: it did not come to the front", name)
+            }
+        }
     }
 
     func windowWillClose(_ note: Notification) {

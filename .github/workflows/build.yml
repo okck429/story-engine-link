@@ -55,10 +55,10 @@ jobs:
         with:
           name: seen-macos-26
           path: seen
-  # what was on the Mac's screen, on a branch of its own, to be looked at and shown in the README
+  # what was on the Macs' screens, on a branch of its own, to be looked at (try-pictures for a branch that is only tried)
   pictures:
-    if: github.ref == 'refs/heads/main'
-    needs: try
+    if: always() && needs.build.result == 'success'
+    needs: [build, try, newest]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,17 +66,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: seen-macos-15
+          pattern: seen-*
           path: seen
       - run: |
+          TO=${{ github.ref == 'refs/heads/main' && 'pictures' || 'try-pictures' }}
           git config user.name 'the build'
           git config user.email 'actions@users.noreply.github.com'
-          git checkout --orphan pictures
+          git checkout --orphan "$TO"
           git rm -rfq --cached .
-          mv seen/*.png .
-          git add ./*.png
-          git commit -qm "What was on the Mac's screen, $(date -u +%Y-%m-%d)"
-          git push -qf origin pictures
+          for d in seen/seen-*; do n=${d#seen/seen-}; [ -n "$(ls "$d")" ] && mkdir "$n" && mv "$d"/*.png "$n"/ && git add "$n"; done
+          git commit -qm "What was on the Macs' screens, $(date -u +%Y-%m-%d)"
+          git push -qf origin "$TO"
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: try
