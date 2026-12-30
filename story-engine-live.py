@@ -206,7 +206,8 @@ def step_of(f):
         return 'inside'
     seen = [p for p in pages if p.seen]
     if seen:
-        return 'flat' if all(p.enter is False for p in seen) else 'enter'
+        # (it is known once the room is there, and is still opening until then)
+        return 'enter' if any(p.enter or not p.id for p in seen) else 'opening' if any(p.enter is None for p in seen) else 'flat'
     if not f['story']:
         return 'sending'
     if f['want'] and not f['spent']:

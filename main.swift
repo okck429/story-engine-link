@@ -490,7 +490,7 @@ final class StepWindow: NSObject, NSWindowDelegate {
         picture.setAccessibilityElement(false)
         title.font = .systemFont(ofSize: 18, weight: .bold)
         say.font = .systemFont(ofSize: 13)
-        say.textColor = .secondaryLabelColor
+        say.textColor = .labelColor.withAlphaComponent(0.72)
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
         note.alignment = .center
@@ -587,7 +587,7 @@ final class StepWindow: NSObject, NSWindowDelegate {
     private func comeForward(_ time: Int) {
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let me = self, me.isOpen else { return }
+            guard let me = self, me.isOpen, NSApp.modalWindow == nil else { return }
             if NSApp.isActive && me.window.isKeyWindow {
                 if time > 1 { NSLog("%@: in front at the %d. asking", name, time) }
             } else if time < 10 {

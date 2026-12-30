@@ -114,7 +114,7 @@ def in_front():
 
 def in_the_dock():
     """Whether it is an app of the Dock now, or of the menu bar alone. (The Dock keeps one lately used, too, with no dot.)"""
-    return '"Foreground"' in run('lsappinfo', 'info', '-only', 'ApplicationType', 'story-engine-link', check=False)
+    return '"Foreground"' in run('lsappinfo', 'info', '-only', 'ApplicationType', run('lsappinfo', 'find', 'bundleid=io.github.okck429.story-engine-link', check=False).strip('"'), check=False)
 
 
 def windows():
@@ -167,20 +167,8 @@ time.sleep(2)
 run('open', 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security', check=False)
 time.sleep(8)
 shot('0-settings')
-SETTINGS = '''tell application "System Events" to tell process "System Settings"
-  set frontmost to true
-  repeat with b in (get entire contents of window 1)
-    try
-      if (role of b is "AXButton") and ((name of b is "Open Anyway") or (title of b is "Open Anyway") or (description of b is "Open Anyway")) then
-        click b
-        return "pressed"
-      end if
-    end try
-  end repeat
-  return "not found"
-end tell'''
-print('Open Anyway:', run('osascript', '-e', SETTINGS, check=False))
-print('what System Settings holds:', run('osascript', '-e', 'tell application "System Events" to tell process "System Settings" to get {name, value of static texts of (get entire contents of window 1)} of window 1', check=False)[:1500])
+# (System Settings lets no other program read what is in it, so the button is pressed by its place, which is not the same on each macOS)
+print('Open Anyway:', run('osascript', '-e', 'tell application "System Events" to click at {789, %d}' % (474 if run('sw_vers', '-productVersion').startswith('26') else 520), check=False))
 time.sleep(4)
 shot('0-open-anyway')
 for asks in ('CoreServicesUIAgent', 'SecurityAgent', 'System Settings'):
@@ -368,7 +356,7 @@ step('with no window, and not in the Dock', not windows() and not in_the_dock(),
 run('open', '-a', NAME)
 step('and opened then, its window comes', bool(until(lambda: windows() == [NAME])), windows())
 osa('keystroke "q" using command down')
-step('⌘Q quits it', bool(until(lambda: not helpers())), helpers())
+step('⌘Q quits it', bool(until(lambda: not helpers() and not run('pgrep', '-x', 'story-engine-link', check=False))), helpers())
 
 # ---- adb from Google ----
 run('sudo', 'mv', ADB, ADB + '.away')

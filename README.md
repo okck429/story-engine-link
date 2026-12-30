@@ -12,7 +12,7 @@ Your Mac does this since the app is not signed with Apple. That is expected. Do 
 
    <img src="art/first-open.png" width="524" alt="Downloads: the zip, and the app beside it">
 
-2. **Your Mac stops it. Press Done.** It says it could not check the app. Press **Done**, never Move to Trash.
+2. **Your Mac stops it. Press Done.** It says it could not check the app. Press **Done**. Never Move to Trash, though that is the blue one.
 
    <img src="art/first-done.png" width="524" alt="Story Engine Link Not Opened: Done, not Move to Trash">
 
