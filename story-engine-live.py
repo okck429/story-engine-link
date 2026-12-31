@@ -62,9 +62,11 @@ PORT = 8777
 AWAKE = 180
 # a headset is looked for this often; one just found is given this long to find the helper again by itself (seconds)
 LOOK, GRACE = 2, 3
-# the page is opened by itself this many times at each waking of the headset, so many seconds apart; once the headset has begun to
-# read the page it is given this long to show it, so a slow one is never opened twice
-TRIES, GAP, COMING = 3, 8, 25
+# the page is opened by itself this many times at each waking of the headset. One sent for is on its way for so many seconds, and
+# nothing opens a second meanwhile (its browser may be slow to start); once the headset has begun to read it, for longer still
+TRIES, GAP, COMING = 3, 12, 25
+# awake but not on a head yet, as when it is picked up: the page waits this long for the head (seconds), then opens all the same
+LIFTED = 10
 # how long adb is waited for (seconds), and how many times in a row it may say nothing before it is believed
 PATIENCE, SILENT = 8, 3
 KEY = re.compile(r'[A-Za-z0-9]{8,64}')
@@ -95,6 +97,8 @@ ADB_PLACES = (
     os.path.expanduser('~/Library/Android/sdk/platform-tools/adb'),
     os.path.expanduser('~/Android/Sdk/platform-tools/adb'),
 )
+# what a headset calls itself, so that a phone on another cable is not taken for it
+HEADSET_NAMES = re.compile(r'quest|oculus|pico|vive|lynx', re.I)
 # a page's own browser says whose it is. All come from this computer (adb hands the headset's on), so nothing else tells a page in
 # the headset from one open on the Mac; each with the browser's name on the headset, by which it is brought to the front
 HEADSETS = (('OculusBrowser', 'com.oculus.browser'), ('Wolvic', 'com.igalia.wolvic'), ('PicoBrowser', 'com.pico.browser'), ('Quest', ''), ('Pico', ''), ('Android', ''))
@@ -144,25 +148,32 @@ def whose(says):
 class Way:
     """Whether the page is to be opened in the headset, asked each time round. It is wanted from the moment Live goes on, or the
     person asks, until a page has once been seen there. After that they may have shut it, or gone to something else, and only the
-    person has it opened again. TRIES at each waking of the headset, then it stops."""
+    person has it opened again. TRIES at each waking of the headset, then it stops. One sent for is on its way (`last`, `coming`)
+    until it is here or its time is over, whatever happens meanwhile: the headset put on, its cable moved, the button pressed."""
 
     def __init__(self):
-        self.want, self.again, self.tries, self.last, self.since, self.coming = False, False, 0, None, None, None
+        self.last, self.coming, self.landed = None, None, False
+        self.wanted(False)
 
     def wanted(self, want=True):
         """Live went on (`want` is False where the editor has seen the page there already, and this only started again)."""
-        self.__init__()
-        self.want = want
+        self.want, self.again, self.tries, self.since = want, False, 0, None
+        if self.landed:
+            self.last = None
 
-    def asked(self, now):
-        """Open it in the headset, pressed: a page there is started again, and else one is opened."""
-        coming = self.coming
-        self.__init__()
-        self.want = self.again = True
-        self.since, self.coming = now, coming
+    def asked(self, now, here=False):
+        """Open it in the headset, pressed: a page there (`here`) is started again, and else one is opened."""
+        self.want, self.again, self.tries, self.since = True, True, 0, now
+        if here or self.landed:
+            self.last = self.coming = None
+
+    def arrived(self):
+        """The page sent for is here: whoever asks from now on asks for another. (By itself nothing more is done at once: it may
+        still be on its way to the front.)"""
+        self.coming, self.landed = None, True
 
     def woke(self):
-        self.tries, self.last = 0, None
+        self.tries = 0
 
     def spent(self, now):
         """It has tried as often as it may, and the last try has had its time."""
@@ -175,6 +186,7 @@ class Way:
         """Asked as a page says how it stands, too: one seen for a moment only, between two looks, was seen."""
         if self.want and any(p.seen and (self.since is None or p.at > self.since) for p in pages):
             self.want = False
+            self.last, self.coming, self.landed = None, None, True
 
     def next(self, now, pages, awake, ready):
         """What to do now: 'open' a page, start the one there 'again', bring its browser to the 'front', or None. `awake`: False
@@ -182,11 +194,24 @@ class Way:
         self.saw(pages)
         if not self.want or not ready or awake is False or self.tries >= TRIES or self.busy(now) or any(p.silent(now) for p in pages):
             return None
-        self.tries, self.last = self.tries + 1, now
+        self.tries, self.last, self.landed = self.tries + 1, now, False
         if self.again and pages:
             self.again, self.since = False, now
-            return 'again'
+            # (one made by an older Story Engine hears no such thing)
+            return 'again' if any(p.id for p in pages) else 'open'
         return 'front' if pages else 'open'
+
+
+def chosen(found):
+    """Which of what adb found is the headset, and how it stands: (it or None, 'ready', 'unauthorized', 'looking', 'offline' or
+    'none'). One that calls itself a headset before a phone beside it; and a headset that waits for its Allow has no name yet, so it
+    goes before a phone that is ready too."""
+    ready = [d for d in found if d[1] == 'device']
+    it = next((d for d in ready if HEADSET_NAMES.search(d[2])), None)
+    how = [{'device': '', 'unauthorized': 'unauthorized', 'authorizing': 'looking', 'connecting': 'looking'}.get(d[1], 'offline') for d in found]
+    if it or (ready and 'unauthorized' not in how):
+        return it or ready[0], 'ready'
+    return None, next((k for k in ('unauthorized', 'looking', 'offline') if k in how), 'none')
 
 
 def step_of(f):
@@ -198,7 +223,7 @@ def step_of(f):
     if not f['live']:
         return 'live'
     if f['headset'] != 'ready':
-        return {'unauthorized': 'allow', 'offline': 'offline'}.get(f['headset'], 'plug')
+        return {'unauthorized': 'allow', 'offline': 'offline', 'quiet': 'quiet', 'looking': 'looking'}.get(f['headset'], 'plug')
     if f['awake'] is False:
         return 'wear' if f['want'] and f['story'] else 'rest'
     pages = f['pages']
@@ -211,7 +236,7 @@ def step_of(f):
     if not f['story']:
         return 'sending'
     if f['want'] and not f['spent']:
-        return 'opening'
+        return 'lift' if f['worn'] is False and not pages else 'opening'
     return 'behind' if pages else 'stuck' if f['want'] else 'shut'
 
 
@@ -219,6 +244,7 @@ def step_of(f):
 # Said once, here: the window (main.swift) and the box in Story Engine (33-live.js) show them as they come.
 STEPS = {
     'helper': (0, '', 'A helper is open in Terminal', 'Close that window. This goes on by itself.', 'Waiting'),
+    'app': (0, '', 'Another Story Engine Link is open', 'Quit that one, from its own small headset in the menu bar. This goes on by itself.', 'Waiting'),
     'other': (0, '', 'Another program is in the way', 'It is using what Story Engine Link needs, port %d. Quit it, and this goes on by itself.' % PORT, 'Waiting'),
     'adb': (0, '', 'Get adb from Google', 'adb is the small tool that talks to the headset, and it is not on this Mac yet. Get it in Story Engine Link, once.', 'adb is missing'),
     'getting': (0, '', 'Getting adb from Google', 'This goes on by itself once it is here.', 'adb is on its way'),
@@ -228,20 +254,23 @@ STEPS = {
     'plug': (2, 'plug', 'Plug the headset in', 'With a USB-C cable, into this computer. If it is in already, try the other end or another cable: some only charge.', 'No headset on a cable'),
     'allow': (2, 'allow', 'Press Allow in the headset', 'Put it on. It asks Allow USB debugging? Tick Always allow, then press Allow.', 'The headset asks you first'),
     'offline': (2, 'plug', 'Pull the cable out and put it back', 'The headset is on its cable but does not answer. If that does not help, restart the headset.', 'The headset does not answer'),
+    'quiet': (2, 'plug', 'adb does not answer', 'It is the small tool that talks to the headset. Pull the cable out and put it back. If that does not help, restart this computer.', 'adb does not answer'),
+    'looking': (2, 'plug', 'Looking for the headset', 'This takes a few seconds.', 'Looking for the headset'),
     'sending': (3, 'plug', 'Your scene is on its way', 'Story Engine is sending it. A big film or model takes a moment.', '{}, on its cable'),
     'wear': (3, 'wear', 'Put the headset on', 'It is asleep. On your head, your scene opens in its browser by itself. Then point at Enter VR, at the bottom right, and pull the trigger.', '{}, asleep'),
+    'lift': (3, 'wear', 'Put the headset on', 'Your scene opens in its browser by itself. Then point at Enter VR, at the bottom right, and pull the trigger.', '{}, on its cable'),
     'rest': (3, 'wear', 'Put the headset on', 'It is asleep.', '{}, asleep'),
     'opening': (3, 'look', 'Opening in the headset', 'Keep it on your head. This takes a few seconds. Then press Enter VR, at the bottom right.', '{}, opening your scene'),
     'stuck': (3, 'look', 'It did not open', 'Keep the headset on your head and press Open it in the headset. If nothing comes, press What happened in Story Engine Link, and paste it to who helps you.', '{}, nothing open in it yet'),
     'shut': (3, 'look', 'Your scene is not open now', 'It was shut in the headset. Open it in the headset brings it back.', '{}, on its cable'),
-    'behind': (4, 'look', 'It is behind something else', 'Your scene is open in the headset, with something else in front. Open it in the headset brings it back.', '{}, your scene is behind'),
+    'behind': (4, 'look', 'It is behind something else', 'Your scene is open in the headset, with something else in front. Open it in the headset brings it back. Or pick its tab in the headset’s browser.', '{}, your scene is behind'),
     'flat': (4, 'look', 'Your scene is open', 'What is open in Story Engine has no Enter VR. Open a scene there that is Seen in a headset.', '{}, your scene is open'),
     'enter': (4, 'enter', 'Press Enter VR', 'It is in the corner of your scene, at the bottom right. Point at it with the controller and pull the trigger.', '{}, your scene is open'),
     'inside': (5, 'inside', 'You are in', 'You leave with the Meta button, then Quit.', '{}, in VR'),
 }
 STEPS_ALL = 5
 SHOWING = {'inside': (True, 'in VR'), 'enter': (True, 'open, press Enter VR'), 'flat': (True, 'open'), 'behind': (False, 'open, but behind something else'),
-           'wear': (False, 'no page yet, put the headset on'), 'rest': (False, 'put the headset on'), 'opening': (False, 'opening'), 'shut': (False, 'no page now')}
+           'wear': (False, 'no page yet, put the headset on'), 'lift': (False, 'no page yet, put the headset on'), 'rest': (False, 'put the headset on'), 'opening': (False, 'opening'), 'shut': (False, 'no page now')}
 
 
 def step_says(f):
@@ -255,7 +284,7 @@ def step_says(f):
     in_vr = any(p.vr for p in f['pages'])
     note = ('' if not at else 'Works once Live is on.' if not f['live'] else 'Works once a headset is found.' if f['headset'] != 'ready' else 'Works once your scene is there.') if not can else {
         'inside': 'Starts it again, and you come out of VR.', 'enter': 'Your scene is open. This starts it again.', 'flat': 'Your scene is open. This starts it again.',
-        'behind': 'Brings it to the front, and starts it again.', 'wear': 'If nothing opens in the headset, press this.',
+        'behind': 'Brings it to the front, and starts it again.', 'wear': 'If nothing opens in the headset, press this.', 'lift': 'If nothing opens in the headset, press this.',
         'rest': '' if not there else 'Starts it again, and you come out of VR.' if in_vr else 'Your scene is open. This starts it again.'}.get(key, '')
     return {'key': key, 'art': art, 'at': at, 'of': STEPS_ALL, 'title': title, 'say': say, 'how': how.format(f['name'] or 'Headset'), 'ok': bool(at > 1 and f['headset'] == 'ready'), 'open': bool(can), 'note': note}
 
@@ -325,7 +354,9 @@ class Live:
         self.log.hide.update(self.keys)
         # whether an editor has Live on, and what the watch is told to look at once
         self.on, self.nudge = False, threading.Event()
-        # who has the port instead ('helper' in Terminal, or 'other'), and how getting adb goes ('getting', 'failed')
+        # when the page was last wanted, by Live going on
+        self.since = 0
+        # who has the port instead ('helper' in Terminal, another 'app', or 'other'), and how getting adb goes ('getting', 'failed')
         self.taken, self.getting = '', ''
         self.empty()
         if not app:
@@ -337,9 +368,8 @@ class Live:
         self.page, self.tag = None, ''
         self.doc = None
         self.where = ''
-        self.adb, self.awake = {'adb': False, 'headset': 'none', 'name': ''}, None
-        if self.app:
-            shutil.rmtree(self.folder, ignore_errors=True)
+        # (none until the watch has looked once)
+        self.adb, self.awake, self.worn = None, None, None
 
     def wake(self):
         with self.lock:
@@ -354,6 +384,7 @@ class Live:
         with self.lock:
             if new or not self.on:
                 self.way.wanted(not seen)
+                self.since = time.monotonic()
                 self.log.note('Live on' + ('' if new else ', as before'))
             self.on = True
         self.wake()
@@ -368,12 +399,13 @@ class Live:
             if self.app and over:
                 self.up.clear()
                 self.empty()
+                shutil.rmtree(self.folder, ignore_errors=True)
 
     def open_it(self):
         """Open it in the headset, pressed in the app or in the box. With Live off it is nothing: the headset is left alone."""
         with self.lock:
             if self.up.is_set():
-                self.way.asked(time.monotonic())
+                self.way.asked(time.monotonic(), bool(self.headset_pages()))
                 self.log.note('Open it in the headset, pressed')
         self.nudge.set()
 
@@ -390,8 +422,8 @@ class Live:
         """How things stand, for the step and for whether to open. (Whether adb is here is told without running it.)"""
         live = self.up.is_set()
         with self.lock:
-            here = dict(self.adb) if live else {'adb': bool(find_adb()), 'headset': 'none', 'name': ''}
-            return dict(here, app=bool(self.app), taken=self.taken, getting=self.getting, live=live, awake=self.awake, story=self.doc is not None and self.page is not None, pages=self.headset_pages(), want=self.way.want, spent=self.way.spent(time.monotonic()))
+            here = dict(self.adb) if live and self.adb else {'adb': bool(find_adb()), 'headset': 'looking' if live else 'none', 'name': ''}
+            return dict(here, app=bool(self.app), taken=self.taken, getting=self.getting, live=live, awake=self.awake, worn=self.worn, story=self.doc is not None and self.page is not None, pages=self.headset_pages(), want=self.way.want, spent=self.way.spent(time.monotonic()))
 
     def status(self):
         f = self.facts()
@@ -464,9 +496,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def alone(self):
         """What a headset reads, it reads without a key, so it is given to this address's own page or to a person who
-        opened it, never to another site's page. The browser says which it is, and a page cannot change that."""
-        if (self.headers.get('Sec-Fetch-Site') or 'none').lower() in ('none', 'same-origin'):
+        opened it, never to another site's page. The browser says which it is, and a page cannot change that. (Of a WebSocket a
+        browser says only where the page is from, and nothing here is one.)"""
+        site, of = (self.headers.get('Sec-Fetch-Site') or 'none').lower(), self.headers.get('Origin')
+        if site in ('none', 'same-origin') and (of is None or urlsplit(of).netloc == self.headers.get('Host')) and not self.headers.get('Upgrade'):
             return True
+        if whose(self.headers.get('User-Agent')) is not None:
+            self.live.log.turn('refused', site, 'the headset asked for something and was refused (its browser says: %s)' % (site if site in ('none', 'same-origin', 'same-site', 'cross-site') else 'something odd'))
         self.answer(403, b'Not for another site')
         return False
 
@@ -538,9 +574,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(500, b'The file did not arrive', cors=True)
             return self.answer(204, cors=True)
         data = self.rfile.read(n)
+        if len(data) < n:
+            # the line was cut: half a page, or half a story, is none
+            self.close_connection = True
+            return self.answer(400, b'It did not all arrive', cors=True)
         if path == '/live/page':
             with L.lock:
-                L.page, L.tag = data, (self.headers.get('X-Live-Tag') or '')[:80]
+                L.page, L.tag = data, ''.join((self.headers.get('X-Live-Tag') or '').split())[:80]
+            # a page left open in the headset by another Story Engine starts again, as this one's (it knows its own mark)
+            L.tell('mark', L.tag)
         elif path == '/live/doc':
             try:
                 json.loads(data)
@@ -612,7 +654,8 @@ class Handler(BaseHTTPRequestHandler):
             if whose(self.headers.get('User-Agent')) is not None:
                 # (it is on its way: not opened a second time meanwhile)
                 L.way.coming = time.monotonic()
-                L.log.note('the headset reads the page' + ('' if L.page else ', and there is none yet'))
+                # (one that waits for a story asks every two seconds: said once)
+                L.log.turn('reads', time.monotonic() if L.page else 'none', 'the headset reads the page' + ('' if L.page else ', and there is none yet'))
             self.answer(200, L.page or WAITING, 'text/html; charset=utf-8')
         elif path == '/live/doc':
             if L.doc is None:
@@ -628,10 +671,11 @@ class Handler(BaseHTTPRequestHandler):
             # a page says whether it is shown and whether it is in VR: only of itself, by the name it took as it opened its line
             said = parse_qs(asked.query)
             with L.lock:
-                for p in L.viewers:
-                    if p.id and [p.id] == said.get('id'):
-                        p.says(said)
-            self.told()
+                it = [p for p in L.viewers if p.id and [p.id] == said.get('id')]
+                for p in it:
+                    p.says(said)
+            if it:
+                self.told()
             self.answer(204)
         elif path.startswith('/media/'):
             self.media(path[len('/media/'):])
@@ -696,30 +740,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def events(self, said):
         """A line kept open to a page that is looking: it hears 'doc' when the story changed, 'where' when the editor went
-        to another page or scene and 'again' when it is to start again; a word every few seconds keeps the line from being shut."""
+        to another page or scene, 'mark' which page is served here and 'again' when it is to start again; a word every few seconds keeps the line from being shut."""
         L = self.live
         me = Page((said.get('id') or [''])[0][:60], whose(self.headers.get('User-Agent')), time.monotonic())
         q = me.q
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/event-stream')
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('Connection', 'close')
-        self.end_headers()
         self.close_connection = True
+        # (known before it is answered: the page says how it stands the moment its line is open)
         with L.lock:
             L.viewers.append(me)
             n = len(L.viewers)
             if me.browser is not None:
-                L.way.coming = None
+                L.way.arrived()
             # what it missed while it was away
+            if L.tag:
+                q.put(('mark', L.tag))
             if L.where:
                 q.put(('where', L.where))
             if L.doc is not None:
                 q.put(('doc', str(L.rev)))
         if n == 1:
             say('A page is looking.')
-        self.told()
         try:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.told()
             self.wfile.write(b'retry: 1000\n\n')
             still = time.monotonic()
             while not self.shut():
@@ -769,7 +816,7 @@ def run(cmd):
         return r.returncode, r.stdout.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired:
         return None, 'no answer in %g seconds' % PATIENCE
-    except (OSError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
         return None, 'it could not be run (%s)' % type(e).__name__
 
 
@@ -799,8 +846,9 @@ class Watch:
     While the helper is quiet it does nothing at all, and adb is not run."""
 
     def __init__(self, L):
-        self.L, self.adb, self.linked, self.linked_at, self.silent = L, None, None, 0, 0
-        self.was, self.said = (None, None), None
+        self.L, self.adb, self.linked, self.linked_at, self.listed, self.silent = L, None, None, 0, False, 0
+        # how the headset stood, how many looks in a row it said nothing of it, and since when it is awake
+        self.was, self.mute, self.lifted, self.said = (None, None), 0, 0, None
 
     def ask(self, *words):
         """adb, never once Live is off."""
@@ -810,7 +858,7 @@ class Watch:
         """Once round: how things stand, then what is to be done."""
         L = self.L
         self.adb = find_adb()
-        found = []
+        found, quiet = [], False
         if self.adb:
             code, words = self.ask('devices', '-l')
             if code is None or code:
@@ -818,21 +866,17 @@ class Watch:
                 self.silent += 1
                 if self.silent < SILENT:
                     return  # (a slow answer is no answer: what was so is still taken to be so)
+                quiet = True
             else:
                 self.silent = 0
                 L.log.was.pop('adb', None)
                 found = headsets(words)
         L.log.hide.update(d[0] for d in found if d[0])
-        ready = next((d for d in found if d[1] == 'device'), None)
-        state = 'ready' if ready else next((d[1] for d in found if d[1] in ('unauthorized', 'offline')), 'none')
-        L.log.turn('headset', (state, ready and ready[2]), 'headset: %s' % ('%s, ready' % (ready[2] or 'no name') if ready else {'none': 'none on a cable'}.get(state, state)))
-        if ready and self.linked != (ready[0], ready[3]):
-            if self.point(ready[0]):
-                self.linked, self.linked_at = (ready[0], ready[3]), time.monotonic()
-                L.way.woke()
-            else:
-                state = 'none'
-        if not ready:
+        ready, state = (None, 'quiet') if quiet else chosen(found)
+        L.log.turn('headset', (state, ready and ready[2]), 'headset: %s' % ('%s, ready' % (ready[2] or 'no name') if ready else {'none': 'none on a cable', 'quiet': 'adb does not answer'}.get(state, state)))
+        if ready and not self.link(ready):
+            state = 'offline'
+        if state != 'ready':
             self.linked = None
         with L.lock:
             if not L.up.is_set():
@@ -842,6 +886,30 @@ class Watch:
             self.wake(ready[0])
             self.open(ready[0])
         self.speak(state, ready)
+
+    def link(self, ready):
+        """Its localhost is pointed here as it is plugged in, and again where another program (Unity, SideQuest) started adb afresh and
+        lost that; a page left open there then finds its line by itself, so it is given its moment before one is opened."""
+        this = (ready[0], ready[3])
+        if self.linked == this:
+            if self.L.headset_pages():
+                return True
+            if not self.listed or self.pointed(ready[0]) is not False:
+                return True
+            self.L.log.note('the headset had lost its way here, and is pointed here again')
+        if not self.point(ready[0]):
+            return False
+        if self.linked != this:
+            self.L.way.woke()
+        # (asked for once at once: an adb that does not list it even now is not believed when it says that it is gone)
+        self.linked, self.linked_at, self.listed = this, time.monotonic(), self.pointed(ready[0]) is True
+        return True
+
+    def pointed(self, serial):
+        """Whether adb still has the headset pointed here: None where it does not say."""
+        port = 'tcp:%d' % self.L.port
+        code, words = self.ask('-s', serial, 'reverse', '--list')
+        return any(line.split()[-2:] == [port, port] for line in words.splitlines()) if code == 0 else None
 
     def point(self, serial):
         """The headset's localhost is this computer's, for our port alone."""
@@ -855,22 +923,33 @@ class Watch:
         """Whether it is awake: only read, never set, and no sensor of it is touched."""
         L = self.L
         code, words = self.ask('-s', serial, 'shell', 'dumpsys power | grep mWakefulness=; dumpsys vrpowermanager | grep State:')
-        now = power(words) if code is not None else self.was
+        now = power(words)
+        if now == (None, None) and self.was != now:
+            # (an answer that did not come is no news of it, for a few looks)
+            self.mute += 1
+            if self.mute < SILENT:
+                now = self.was
+        else:
+            self.mute = 0
         if now != self.was:
             L.log.note('the headset is %s%s' % ({True: 'awake', False: 'asleep', None: 'silent on whether it is awake'}[now[0]], {True: ', on a head', False: ', off a head', None: ''}[now[1]]))
             if (now[0] and not self.was[0]) or (now[1] and not self.was[1]):
                 L.way.woke()
+            if now[0] and not self.was[0]:
+                self.lifted = time.monotonic()
         self.was = now
         with L.lock:
-            L.awake = now[0]
+            L.awake, L.worn = now
 
     def open(self, serial):
         """Opens the page, brings its browser to the front or starts it again, if that is what is to be done now."""
         L = self.L
         with L.lock:
             pages, now = L.headset_pages(), time.monotonic()
-            # a moment is left for a page already open in the headset to find the helper again by itself
-            do = L.way.next(now, pages, L.awake, L.doc is not None and L.page is not None and now - self.linked_at > GRACE) if L.up.is_set() else None
+            # a moment is left for a page already open in the headset to find the helper again by itself, and one for a headset that
+            # was only picked up to reach a head (pressed, it opens at once)
+            ready = L.doc is not None and L.page is not None and now - self.linked_at > GRACE and (L.worn is not False or L.way.again or now - max(self.lifted, L.since) > LIFTED)
+            do = L.way.next(now, pages, L.awake, ready) if L.up.is_set() else None
             tries = L.way.tries
         if not do:
             return
@@ -899,23 +978,29 @@ class Watch:
             say('Headset: %s, ready.' % (now[2] or 'one with no name'))
         elif state == 'unauthorized':
             say('Headset: put it on and press Allow USB debugging.')
-        elif state == 'offline':
+        elif state in ('offline', 'quiet'):
             say('Headset: it does not answer. Pull the cable out and put it back.')
-        else:
+        elif state != 'looking':
             say('Headset: none on a cable yet. Plug it in and put it on.')
 
 
 def watch(L, stop):
     w = Watch(L)
     while not stop.is_set():
-        L.rest()
-        if L.up.is_set():
-            L.nudge.clear()
-            w.look()
-        else:
-            w = Watch(L)
-        if L.app:
-            L.app.stands(L)
+        # (whatever goes wrong in one look, the next one comes)
+        try:
+            L.rest()
+            if L.app:
+                L.app.stands(L)
+            if L.up.is_set():
+                L.nudge.clear()
+                w.look()
+                if L.app:
+                    L.app.stands(L)
+            else:
+                w = Watch(L)
+        except Exception as e:
+            L.log.turn('look', type(e).__name__, 'a look went wrong (%s)' % type(e).__name__)
         if not L.up.is_set():
             L.up.wait()
         else:
@@ -950,7 +1035,9 @@ class App:
 
     def __init__(self):
         self.lock = threading.RLock()
-        self.keys, self.asked, self.no, self.said, self.turned = [], None, [], {}, None
+        self.keys, self.asked, self.no, self.late, self.said, self.turned = [], None, [], [], {}, None
+        # Google's adb on its way, so that quitting stops it
+        self.curl = None
         self.file = os.path.join(own_folder(), 'keys')
         try:
             with open(self.file, encoding='ascii') as f:
@@ -980,7 +1067,10 @@ class App:
         with self.lock:
             # (the same list the requests read)
             self.keys[:] = [k for k in self.keys if k != key][1 - KEYS_MOST:] + [key]
-            keep(self.file, '\n'.join(self.keys).encode())
+            try:
+                keep(self.file, '\n'.join(self.keys).encode())
+            except OSError:
+                pass  # (it could not be kept, on a full disk say: let in until the app is quit)
 
     def ask(self, key, page, browser):
         """A page asks for its key to be let in. The window names where the page is from and shows four figures, which
@@ -991,9 +1081,11 @@ class App:
                 return {'ask': 'allowed'}
             if self.asked:
                 return self.asking(key) if key == self.asked['key'] else {'ask': 'busy'}
-            self.no = [t for t in self.no if now - t < 3600]
-            if self.no and (now - self.no[-1] < ASK_AGAIN or len(self.no) >= ASK_MOST):
-                return {'ask': 'refused', 'most': len(self.no) >= ASK_MOST}
+            # (a window nobody answered counts too, or a page could have it come again and again while they are away)
+            self.no, self.late = ([t for t in some if now - t < 3600] for some in (self.no, self.late))
+            most = len(self.no) + len(self.late) >= ASK_MOST
+            if most or (self.no and now - self.no[-1] < ASK_AGAIN):
+                return {'ask': 'refused', 'most': most}
             code = '%04d' % secrets.randbelow(10000)
             where = urlsplit(page)
             self.asked, self.turned = {'key': key, 'code': code}, None
@@ -1024,6 +1116,7 @@ class App:
             if yes:
                 self.allow(key)
             elif yes is None:
+                self.late.append(time.monotonic())
                 self.tell(over=code)
             else:
                 self.no.append(time.monotonic())
@@ -1042,7 +1135,8 @@ class App:
             elif words == ['what', 'happened']:
                 self.tell(happened=L.log.told())
             elif len(words) == 2 and words[0] == 'fell' and words[1].isdigit():
-                # (the list went with the one that fell)
+                # (the list went with the one that fell, and so did whether a page is on its way)
+                L.way.last = time.monotonic()
                 L.log.note('the helper had stopped by itself and was started again, %s in all' % words[1][:4])
         os.kill(os.getpid(), signal.SIGTERM)
 
@@ -1059,7 +1153,9 @@ class App:
         try:
             shutil.rmtree(new, ignore_errors=True)
             os.makedirs(new, 0o700)
-            subprocess.run(['curl', '-fsSL', '--proto', '=https', '--max-time', '900', '-o', zipped, ADB_FROM], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            self.curl = subprocess.Popen(['curl', '-fsSL', '--proto', '=https', '--max-time', '900', '-o', zipped, ADB_FROM], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if self.curl.wait():
+                raise subprocess.SubprocessError
             with zipfile.ZipFile(zipped) as z:
                 for name, mode in (('adb', 0o700), ('NOTICE.txt', 0o600)):
                     keep(os.path.join(new, name), z.read('platform-tools/' + name), mode)
@@ -1073,9 +1169,17 @@ class App:
             L.log.note('adb did not arrive (%s)' % type(e).__name__)
         finally:
             self.stands(L)
-            shutil.rmtree(new, ignore_errors=True)
-            if os.path.exists(zipped):
-                os.remove(zipped)
+            self.tidy()
+
+    def tidy(self):
+        """What getting adb leaves on its way; with the app quit in the middle, the getting too."""
+        if self.curl and self.curl.poll() is None:
+            self.curl.kill()
+        shutil.rmtree(os.path.join(own_folder(), 'platform-tools.new'), ignore_errors=True)
+        try:
+            os.remove(os.path.join(own_folder(), 'platform-tools.zip'))
+        except OSError:
+            pass
 
 
 def run_from_app():
@@ -1185,6 +1289,15 @@ def serve(L):
     if TALKS:
         print('Story Engine live link', flush=True)
     server, stop = None, threading.Event()
+    # (a Mac gives an app 256 files at once, lines to pages among them)
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        most = 4096 if hard == resource.RLIM_INFINITY else min(4096, hard)
+        if soft < most:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (most, hard))
+    except (ImportError, OSError, ValueError):
+        pass
     try:
         while server is None:
             try:
@@ -1196,11 +1309,15 @@ def serve(L):
                 # one started by hand has the port, or another program: this one says so, waits, and takes over as that
                 # one is closed
                 if not L.taken:
-                    L.taken = 'helper' if who('') else 'other'
-                    L.log.note('port %d is taken by %s' % (L.port, {'helper': 'a helper run by hand', 'other': 'another program'}[L.taken]))
+                    there = who('')
+                    L.taken = 'app' if there and there.get('app') else 'helper' if there else 'other'
+                    L.log.note('port %d is taken by %s' % (L.port, {'app': 'another Story Engine Link', 'helper': 'a helper run by hand', 'other': 'another program'}[L.taken]))
                     L.app.stands(L)
                 time.sleep(LOOK)
         L.taken = ''
+        if L.app:
+            # (what one that was stopped short left behind; only now, since another may hold it until the port is free)
+            shutil.rmtree(L.folder, ignore_errors=True)
         say('Listening on http://localhost:%d (this computer only).' % L.port)
         say('In Story Engine: in a scene, the headset button, then Live. Ctrl + C here stops it.')
         threading.Thread(target=watch, args=(L, stop), daemon=True).start()
@@ -1211,9 +1328,12 @@ def serve(L):
         say('Stopped.')
     finally:
         stop.set()
+        if L.app:
+            L.app.tidy()
         if server:
             server.server_close()
-        shutil.rmtree(L.folder, ignore_errors=True)
+        if server or not L.app:
+            shutil.rmtree(L.folder, ignore_errors=True)
     return 0
 
 

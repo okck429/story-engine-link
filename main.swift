@@ -22,7 +22,7 @@ final class Link: NSObject, NSApplicationDelegate {
     private var toHelper: FileHandle?
     private var heard = Data()
     // how often it has fallen since things last went well, and in all
-    private var falls = 0, fell = 0
+    private var falls = 0, fell = 0, started = Date()
     private var ending = false
     private var live = false
     // the window, made as it is first shown, and what it shows
@@ -30,6 +30,8 @@ final class Link: NSObject, NSApplicationDelegate {
     private var step: [String: Any] = ["key": "", "how": "Starting…"]
     // the window that asks: the figures it shows, and what to show in it
     private var asking: (code: String, from: String, browser: String)?
+    // which of its own two questions is up, since only one can be: "allow", "adb" or none
+    private var up = ""
 
     // MARK: opening
 
@@ -288,6 +290,7 @@ final class Link: NSObject, NSApplicationDelegate {
         }
         p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.helperEnded() } }
         do {
+            started = Date()
             try p.run()
             helper = p
             toHelper = told.fileHandleForWriting
@@ -302,8 +305,13 @@ final class Link: NSObject, NSApplicationDelegate {
         helper = nil
         toHelper = nil
         if ending { return }
+        // (one that stood for a minute was well; one that falls as it starts is given longer each time)
+        if Date().timeIntervalSince(started) > 60 { falls = 0 }
         falls += 1
         fell += 1
+        // what it asked went with it: the one started again knows nothing of those figures
+        asking = nil
+        if up == "allow" { NSApp.abortModal() }
         show(["key": "", "how": "Starting again…"])
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(min(falls * 2, 30))) { [weak self] in
             if let me = self, !me.ending { me.startHelper() }
@@ -324,19 +332,18 @@ final class Link: NSObject, NSApplicationDelegate {
                 live = s["awake"] as? Bool ?? false
                 placeInDock()
             }
-            if let s = said["step"] as? [String: Any] {
-                falls = 0
-                show(s)
-            }
+            if let s = said["step"] as? [String: Any] { show(s) }
             if let words = said["happened"] as? String { copy(words) }
             if let a = said["ask"] as? [String: String], let code = a["code"] {
                 asking = (code, a["from"] ?? "", a["browser"] ?? "a browser")
                 // (from the run loop and not from here, so that what is heard while the window is up is still heard)
                 perform(#selector(ask), with: nil, afterDelay: 0)
+                // (somebody waits for this one; the other comes back with its button)
+                if up == "adb" { NSApp.abortModal() }
             }
             if let code = said["over"] as? String, asking?.code == code {
                 asking = nil
-                NSApp.abortModal()
+                if up == "allow" { NSApp.abortModal() }
             }
         }
     }
@@ -355,6 +362,12 @@ final class Link: NSObject, NSApplicationDelegate {
         a.icon = NSApp.applicationIconImage
         a.window.level = .floating
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func run(_ a: NSAlert, _ which: String) -> NSApplication.ModalResponse {
+        up = which
+        defer { up = "" }
+        return a.runModal()
     }
 
     private func say(_ what: String, _ more: String) {
@@ -379,7 +392,7 @@ final class Link: NSObject, NSApplicationDelegate {
         yes.keyEquivalent = ""
         no.keyEquivalent = "\u{1b}"
         front(a)
-        let pressed = a.runModal()
+        let pressed = run(a, "allow")
         guard asking?.code == now.code else { return placeInDock() }
         asking = nil
         placeInDock()
@@ -395,7 +408,7 @@ final class Link: NSObject, NSApplicationDelegate {
         a.addButton(withTitle: "Read the Terms")
         a.addButton(withTitle: "Not Now")
         front(a)
-        switch a.runModal() {
+        switch run(a, "adb") {
         case .alertFirstButtonReturn: tell("get adb")
         case .alertSecondButtonReturn: if let url = URL(string: adbTerms) { NSWorkspace.shared.open(url) }
         default: break
